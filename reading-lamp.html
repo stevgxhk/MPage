@@ -125,8 +125,8 @@
   <!-- 首页 -->
   <div class="overlay screen open" id="home">
     <div class="card">
-      <h1>灯下读书</h1>
-      <p>拍掌点亮台灯，陪她读完这段时间。</p>
+      <h1>物化-声控灯</h1>
+      <p>扇脸以保持灯亮起</p>
       <div class="chips">
         <button class="chip" data-min="5">5 分钟</button>
         <button class="chip" data-min="10">10 分钟</button>
@@ -145,7 +145,7 @@
       <p id="resText"></p>
       <div class="stats">
         <div class="stat"><b id="resTime">00:00</b><span>坚持时间</span></div>
-        <div class="stat"><b id="resClaps">0</b><span>拍掌次数</span></div>
+        <div class="stat"><b id="resClaps">0</b><span>扇脸次数</span></div>
       </div>
       <div class="btns">
         <button class="ghost" id="back">换个时间</button>
@@ -376,9 +376,9 @@
     statusEl.textContent = '';
     setPhase('result');
     $('result').className = 'overlay screen open ' + (win ? 'win' : 'lose');
-    $('resTitle').textContent = win ? '通关' : '灯灭了';
+    $('resTitle').textContent = win ? '通关' : '废物';
     $('resText').textContent = win
-      ? `这 ${missionMs / 60000} 分钟，灯一直为她亮着。`
+      ? `这 ${missionMs / 60000} 分钟，你是一个优秀的台灯。`
       : `目标 ${missionMs / 60000} 分钟，还差 ${fmt(missionMs - kept)}。`;
     $('resTime').textContent = fmt(kept);
     $('resClaps').textContent = claps;
