@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>灯</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #07080c; overflow: hidden; }
+  body { font-family: system-ui, -apple-system, "Microsoft YaHei", sans-serif; color: #e6e8ee; }
+
+  /* ---- 画面 ---- */
+  #stage {
+    position: fixed; top: 0; left: 0; aspect-ratio: 1672 / 941;
+    transform-origin: 60% 45%; opacity: 0; transition: opacity 1.2s ease;
+  }
+  #stage.ready { opacity: 1; }
+  #stage img, #stage canvas, #stage .layer { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #stage img { display: block; user-select: none; -webkit-user-drag: none; }
+  .blinkimg { opacity: 0; }
+  #stage.blink .blinkimg { opacity: 1; }
+  #litLayer { opacity: 0; }
+  #fx { mix-blend-mode: screen; pointer-events: none; }
+  /* 电影感：暗角 + 颗粒 */
+  .vignette {
+    position: fixed; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse at 55% 45%, transparent 55%, rgba(0,0,0,0.55) 100%);
+  }
+  .grain { position: fixed; inset: -50%; pointer-events: none; opacity: .045; mix-blend-mode: overlay; }
+
+  /* ---- 界面 ---- */
+  .hud {
+    position: fixed; top: 22px; left: 50%; transform: translateX(-50%);
+    font-size: 28px; font-weight: 600; letter-spacing: 3px; font-variant-numeric: tabular-nums;
+    color: rgba(255,255,255,0.82); text-shadow: 0 2px 12px rgba(0,0,0,0.7); visibility: hidden;
+  }
+  body.playing .hud, body.ready .hud { visibility: visible; }
+  .status {
+    position: fixed; bottom: 9vh; left: 50%; transform: translateX(-50%);
+    font-size: 20px; letter-spacing: 4px; color: rgba(255,255,255,0.75);
+    text-shadow: 0 2px 12px rgba(0,0,0,0.8); animation: breathe 2.4s ease-in-out infinite;
+  }
+  @keyframes breathe { 50% { opacity: .45; } }
+
+  .gear {
+    position: fixed; top: 16px; right: 16px; width: 40px; height: 40px; padding: 0;
+    border-radius: 50%; background: rgba(0,0,0,0.35); color: #c4c8d2; font-size: 20px; font-weight: 400;
+    backdrop-filter: blur(6px); z-index: 11;
+  }
+  .gear:hover { background: rgba(0,0,0,0.55); }
+
+  .overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: none;
+    align-items: center; justify-content: center; z-index: 10;
+  }
+  .overlay.open { display: flex; }
+  .overlay.screen { background: linear-gradient(90deg, rgba(5,6,10,0.55), rgba(5,6,10,0.05) 60%); z-index: 5; }
+  /* 宽屏时卡片放在左侧（窗户一侧），不挡住人物的脸和台灯 */
+  @media (min-width: 900px) {
+    .overlay.screen { justify-content: flex-start; padding-left: 5vw; }
+    .overlay.screen .card { width: min(380px, 30vw); }
+  }
+  .panel {
+    width: min(420px, 90vw); background: rgba(22,24,32,0.92); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 14px; padding: 18px 20px; display: grid; gap: 14px; font-size: 14px; backdrop-filter: blur(10px);
+  }
+  .panel h3 { margin: 0; font-size: 16px; font-weight: 600; }
+  .panel .note { color: #8d93a0; font-size: 12px; line-height: 1.6; }
+  .panel .actions { display: flex; justify-content: flex-end; gap: 10px; }
+  .panel .actions button { font-size: 14px; padding: 8px 16px; }
+  .ghost { background: transparent !important; color: #c4c8d2 !important; border: 1px solid rgba(255,255,255,0.18) !important; }
+  .row { display: flex; align-items: center; gap: 12px; }
+  .row label { width: 72px; flex: none; color: #a3a9b5; }
+  .row input[type=range] { flex: 1; }
+  .row .val { width: 40px; text-align: right; font-variant-numeric: tabular-nums; color: #a3a9b5; }
+
+  .card {
+    width: min(420px, 90vw); text-align: center; display: grid; gap: 22px; justify-items: center;
+    padding: 34px 28px; border-radius: 20px;
+    background: rgba(14,15,21,0.62); border: 1px solid rgba(255,255,255,0.08);
+    backdrop-filter: blur(14px); box-shadow: 0 20px 60px rgba(0,0,0,0.45);
+  }
+  .card h1 { margin: 0; font-size: 32px; letter-spacing: 6px; color: #ffe2a8; font-weight: 600; }
+  .card p { margin: 0; color: #b4b9c4; line-height: 1.7; }
+  .chips { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .chip {
+    background: rgba(255,255,255,0.06); color: #dfe2e8; font-weight: 500; padding: 10px 16px; min-width: 76px;
+    border: 1px solid rgba(255,255,255,0.12);
+  }
+  .chip.sel { background: #ffcf7a; color: #1b1b1b; border-color: #ffcf7a; font-weight: 600; }
+  .card .btns { display: flex; gap: 12px; }
+  .big { font-size: 18px; padding: 12px 34px; }
+  #result.lose h1 { color: #aab3c5; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
+  .stat { background: rgba(255,255,255,0.05); border-radius: 12px; padding: 12px 8px; }
+  .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 12px; color: #8d93a0; }
+
+  button {
+    font: inherit; font-size: 16px; padding: 10px 22px; border-radius: 10px; border: 0; cursor: pointer;
+    background: #ffcf7a; color: #1b1b1b; font-weight: 600;
+  }
+  button:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+  <div id="stage">
+    <div class="layer">
+      <img src="assets/girl-dark.webp" alt="">
+      <img class="blinkimg" src="assets/girl-dark-blink.webp" alt="">
+    </div>
+    <div class="layer" id="litLayer">
+      <img src="assets/girl-lit.webp" alt="">
+      <img class="blinkimg" src="assets/girl-lit-blink.webp" alt="">
+    </div>
+    <canvas id="fx"></canvas>
+  </div>
+  <div class="vignette"></div>
+  <canvas class="grain" id="grain" width="256" height="256"></canvas>
+
+  <div class="hud" id="hud">00:00</div>
+  <div class="status" id="status"></div>
+  <button class="gear" id="gear" title="设置" aria-label="设置">⚙</button>
+
+  <!-- 首页 -->
+  <div class="overlay screen open" id="home">
+    <div class="card">
+      <h1>灯下读书</h1>
+      <p>拍掌点亮台灯，陪她读完这段时间。</p>
+      <div class="chips">
+        <button class="chip" data-min="5">5 分钟</button>
+        <button class="chip" data-min="10">10 分钟</button>
+        <button class="chip" data-min="20">20 分钟</button>
+        <button class="chip" data-min="30">30 分钟</button>
+      </div>
+      <button class="big" id="go">开始</button>
+      <p id="micErr" style="color:#ff9a9a;font-size:13px"></p>
+    </div>
+  </div>
+
+  <!-- 结果 -->
+  <div class="overlay screen" id="result">
+    <div class="card">
+      <h1 id="resTitle">通关</h1>
+      <p id="resText"></p>
+      <div class="stats">
+        <div class="stat"><b id="resTime">00:00</b><span>坚持时间</span></div>
+        <div class="stat"><b id="resClaps">0</b><span>拍掌次数</span></div>
+      </div>
+      <div class="btns">
+        <button class="ghost" id="back">换个时间</button>
+        <button id="again">再来一次</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 设置 -->
+  <div class="overlay" id="settings">
+    <div class="panel">
+      <h3>灵敏度设置</h3>
+      <div class="row">
+        <label>拍掌灵敏度</label>
+        <input type="range" id="sens" min="1" max="100" value="60">
+        <span class="val" id="sensVal">60</span>
+      </div>
+      <div class="row">
+        <label>续亮灵敏度</label>
+        <input type="range" id="keep" min="1" max="100" value="55">
+        <span class="val" id="keepVal">55</span>
+      </div>
+      <div class="note">拍了没反应就调高「拍掌灵敏度」，说话也会误触发就调低。</div>
+      <div class="actions">
+        <button class="ghost" id="reset">恢复默认</button>
+        <button id="close">完成</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const statusEl = $('status'), hud = $('hud'), stage = $('stage'), litLayer = $('litLayer');
+  const sens = $('sens'), keep = $('keep');
+  const DEFAULTS = { sens: 60, keep: 55 };
+  const IMG_W = 1672, IMG_H = 941;
+
+  /* =====================================================================
+   * 画面：铺满窗口（以台灯与人物为中心裁切）、呼吸感、眨眼、光晕、灰尘
+   * ===================================================================== */
+  const FOCUS_X = 0.6, FOCUS_Y = 0.45;     // 窄屏时尽量保住的画面中心（人物与台灯之间）
+  let sw = 0, sh = 0;
+  function layout() {
+    const vw = innerWidth, vh = innerHeight;
+    const s = Math.max(vw / IMG_W, vh / IMG_H);
+    sw = IMG_W * s; sh = IMG_H * s;
+    const left = Math.min(0, Math.max(vw - sw, vw / 2 - FOCUS_X * sw));
+    const top = Math.min(0, Math.max(vh - sh, vh / 2 - FOCUS_Y * sh));
+    stage.style.width = sw + 'px'; stage.style.height = sh + 'px';
+    stage.style.left = left + 'px'; stage.style.top = top + 'px';
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    fx.width = Math.round(sw * dpr); fx.height = Math.round(sh * dpr);
+  }
+  const fx = $('fx'), g = fx.getContext('2d');
+  addEventListener('resize', layout);
+  layout();
+
+  // 等四张图都加载好再淡入
+  Promise.all([...stage.querySelectorAll('img')].map(im => im.decode ? im.decode().catch(() => {}) : 0))
+    .then(() => stage.classList.add('ready'));
+
+  // 胶片颗粒（静态噪点贴图，缓慢抖动）
+  (() => {
+    const c = $('grain'), x = c.getContext('2d'), d = x.createImageData(256, 256);
+    for (let i = 0; i < d.data.length; i += 4) {
+      const v = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255;
+    }
+    x.putImageData(d, 0, 0);
+    c.style.width = c.style.height = '200%';
+  })();
+
+  // 光晕与灰尘的位置（图片像素坐标）
+  const LAMP = { x: 1333, y: 118 };           // 灯罩中心
+  const POOL = { x: 1135, y: 735 };           // 书桌光圈
+  const dust = Array.from({ length: 70 }, () => newMote(true));
+  function newMote(anywhere) {
+    return {
+      x: 900 + Math.random() * 720,
+      y: anywhere ? 170 + Math.random() * 700 : 880,
+      r: 0.6 + Math.random() * 1.8,
+      vx: (Math.random() - 0.5) * 6,
+      vy: -(2 + Math.random() * 7),
+      ph: Math.random() * Math.PI * 2,
+      tw: 0.6 + Math.random() * 1.6,
+    };
+  }
+
+  // 灯的视觉亮度（0~1），平滑跟随逻辑状态
+  let vis = 0, lastFrame = performance.now(), winHold = false;
+  let nextBlink = performance.now() + 2500, blinkUntil = 0, doubleBlink = false;
+
+  function visualTarget(now) {
+    if (phase === 'home' || winHold) return 1;
+    if (!lightOn) return 0;
+    // 熄灭前约 1 秒：灯丝不稳，闪两下
+    const left = offAt - now;
+    if (left < 1000) {
+      const t = 1000 - left;
+      if ((t > 120 && t < 220) || (t > 470 && t < 540) || (t > 760 && t < 800)) return 0.35;
+      return 0.85;
+    }
+    return 1;
+  }
+
+  function frame(now) {
+    const dt = Math.min(100, now - lastFrame); lastFrame = now;
+    const target = visualTarget(now);
+    // 点亮很快（≈60ms），熄灭稍慢（≈200ms，灯丝余晖）
+    const tau = target > vis ? 60 : 200;
+    vis += (target - vis) * (1 - Math.exp(-dt / tau));
+    const hum = 1 + 0.012 * Math.sin(now / 83) + 0.008 * Math.sin(now / 37);   // 极轻微的灯光起伏
+    const I = Math.max(0, Math.min(1, vis * (vis > 0.95 ? hum : 1)));
+    litLayer.style.opacity = I.toFixed(3);
+
+    // 呼吸感：极缓慢的推拉
+    const b = Math.sin(now / 7000 * Math.PI * 2);
+    stage.style.transform = `scale(${1.006 + 0.004 * b}) translateY(${(b * 1.5).toFixed(2)}px)`;
+
+    // 眨眼
+    if (now > nextBlink) {
+      blinkUntil = now + 120;
+      doubleBlink = Math.random() < 0.2;
+      nextBlink = now + (doubleBlink ? 260 : 2800 + Math.random() * 3800);
+    }
+    stage.classList.toggle('blink', now < blinkUntil);
+
+    // 光晕 + 灰尘
+    const k = fx.width / IMG_W;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, fx.width, fx.height);
+    if (I > 0.01) {
+      g.setTransform(k, 0, 0, k, 0, 0);
+      let grd = g.createRadialGradient(LAMP.x, LAMP.y, 20, LAMP.x, LAMP.y, 460);
+      grd.addColorStop(0, `rgba(255,196,120,${0.22 * I})`);
+      grd.addColorStop(0.45, `rgba(255,170,90,${0.07 * I})`);
+      grd.addColorStop(1, 'rgba(255,160,80,0)');
+      g.fillStyle = grd; g.fillRect(0, 0, IMG_W, IMG_H);
+
+      g.save();
+      g.translate(POOL.x, POOL.y); g.scale(1, 0.35);
+      grd = g.createRadialGradient(0, 0, 10, 0, 0, 420);
+      grd.addColorStop(0, `rgba(255,200,130,${0.10 * I})`);
+      grd.addColorStop(1, 'rgba(255,200,130,0)');
+      g.fillStyle = grd; g.fillRect(-420, -420, 840, 840);
+      g.restore();
+
+      const sec = dt / 1000;
+      for (let i = 0; i < dust.length; i++) {
+        const m = dust[i];
+        m.x += (m.vx + Math.sin(now / 1900 + m.ph) * 4) * sec;
+        m.y += m.vy * sec;
+        if (m.y < 150 || m.x < 860 || m.x > 1660) dust[i] = newMote(false);
+        // 越靠近灯越亮
+        const d = Math.hypot(m.x - LAMP.x, (m.y - 380) * 0.8);
+        const a = I * Math.max(0, 1 - d / 650) * (0.45 + 0.55 * Math.sin(now / 1000 * m.tw + m.ph) ** 2);
+        if (a < 0.02) continue;
+        g.fillStyle = `rgba(255,228,180,${(a * 0.9).toFixed(3)})`;
+        g.beginPath(); g.arc(m.x, m.y, m.r, 0, Math.PI * 2); g.fill();
+      }
+    }
+
+    // 胶片颗粒抖动
+    const gr = $('grain');
+    gr.style.transform = `translate(${(Math.random() * 10 - 5).toFixed(1)}%, ${(Math.random() * 10 - 5).toFixed(1)}%)`;
+
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  /* =====================================================================
+   * 游戏状态
+   * home: 首页  ready: 等第一次拍掌  playing: 任务中  result: 结果页
+   * ===================================================================== */
+  let phase = 'home';
+  let missionMs = 10 * 60000, missionStart = 0, claps = 0;
+  let lightOn = false, offAt = 0;
+
+  const fmt = ms => {
+    const s = Math.max(0, Math.ceil(ms / 1000));
+    return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  };
+
+  let wakeLock = null;
+  async function setWake(on) {
+    try {
+      if (on && !wakeLock && navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen');
+      if (!on && wakeLock) { wakeLock.release(); wakeLock = null; }
+    } catch {}
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && (phase === 'ready' || phase === 'playing')) { wakeLock = null; setWake(true); }
+  });
+
+  function setPhase(p) {
+    phase = p;
+    setWake(p === 'ready' || p === 'playing');
+    document.body.classList.toggle('ready', p === 'ready');
+    document.body.classList.toggle('playing', p === 'playing');
+    $('home').classList.toggle('open', p === 'home');
+    $('result').classList.toggle('open', p === 'result');
+  }
+
+  function trigger(reason) {
+    if (phase !== 'ready' && phase !== 'playing') return;
+    if (reason === 'clap') claps++;
+    if (phase === 'ready') {
+      missionStart = performance.now();
+      setPhase('playing');
+      statusEl.textContent = '';
+    }
+    offAt = performance.now() + 4000 + Math.random() * 2000;   // 随机 4–6 秒
+    lightOn = true;
+  }
+
+  function toReady() {
+    lightOn = false; winHold = false;
+    claps = 0;
+    hud.textContent = fmt(missionMs);
+    statusEl.textContent = '拍掌开灯';
+    setPhase('ready');
+  }
+
+  function finish(win, now) {
+    const kept = Math.floor((Math.min(now, missionStart + missionMs) - missionStart) / 1000) * 1000;
+    lightOn = false;
+    winHold = win;                     // 通关后灯一直亮着
+    statusEl.textContent = '';
+    setPhase('result');
+    $('result').className = 'overlay screen open ' + (win ? 'win' : 'lose');
+    $('resTitle').textContent = win ? '通关' : '灯灭了';
+    $('resText').textContent = win
+      ? `这 ${missionMs / 60000} 分钟，灯一直为她亮着。`
+      : `目标 ${missionMs / 60000} 分钟，还差 ${fmt(missionMs - kept)}。`;
+    $('resTime').textContent = fmt(kept);
+    $('resClaps').textContent = claps;
+  }
+
+  // ---- 首页 ----
+  const chips = [...document.querySelectorAll('.chip')];
+  function pick(min) {
+    missionMs = min * 60000;
+    chips.forEach(c => c.classList.toggle('sel', +c.dataset.min === min));
+    try { localStorage.setItem('clapMissionMin', min); } catch {}
+  }
+  chips.forEach(c => c.onclick = () => pick(+c.dataset.min));
+  let saved = 0;
+  try { saved = +localStorage.getItem('clapMissionMin'); } catch {}
+  pick([5, 10, 20, 30].includes(saved) ? saved : 10);
+
+  $('go').onclick = async () => {
+    if (!analyser && !(await startMic())) return;
+    toReady();
+  };
+  $('again').onclick = toReady;
+  $('back').onclick = () => { winHold = false; setPhase('home'); };
+
+  // ---- 灵敏度 ----
+  const clapPeak = () => 0.6 - (sens.value / 100) * 0.55;          // 0.05 ~ 0.6
+  const keepRms  = () => 0.08 - (keep.value / 100) * 0.075;        // 0.005 ~ 0.08
+  function syncLabels() { $('sensVal').textContent = sens.value; $('keepVal').textContent = keep.value; }
+  sens.oninput = keep.oninput = syncLabels;
+  syncLabels();
+
+  const settings = $('settings');
+  $('gear').onclick = () => settings.classList.add('open');
+  $('close').onclick = () => settings.classList.remove('open');
+  settings.onclick = e => { if (e.target === settings) settings.classList.remove('open'); };
+  $('reset').onclick = () => { sens.value = DEFAULTS.sens; keep.value = DEFAULTS.keep; syncLabels(); };
+
+  /* =====================================================================
+   * 拍掌检测（音频回调驱动，切到后台也照常工作）
+   * ===================================================================== */
+  let ctx, analyser, freqBuf;
+  let bgRms = 0.01, lastClap = -1e9, pending = null;
+
+  async function startMic() {
+    $('go').disabled = true;
+    $('micErr').textContent = '';
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      });
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = ctx.createMediaStreamSource(stream);
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0;
+      src.connect(analyser);
+      freqBuf = new Float32Array(analyser.frequencyBinCount);
+      const proc = ctx.createScriptProcessor(1024, 1, 1);
+      src.connect(proc);
+      proc.connect(ctx.destination);         // 输出为静音，只为让回调运行
+      let samples = 0;
+      proc.onaudioprocess = e => {
+        const buf = e.inputBuffer.getChannelData(0);
+        tick(buf, samples / ctx.sampleRate * 1000);
+        samples += buf.length;
+      };
+      window.__keepProc = proc;              // 防止被垃圾回收
+      return true;
+    } catch (e) {
+      analyser = null;
+      $('micErr').textContent = '无法使用麦克风：' + (e.message || e.name);
+      return false;
+    } finally {
+      $('go').disabled = false;
+    }
+  }
+
+  function highFreqRatio() {
+    analyser.getFloatFrequencyData(freqBuf);
+    const binHz = ctx.sampleRate / analyser.fftSize;
+    let hi = 0, all = 0;
+    for (let i = 1; i < freqBuf.length; i++) {
+      const p = Math.pow(10, freqBuf[i] / 10);
+      all += p;
+      if (i * binHz > 2000) hi += p;
+    }
+    return all > 0 ? hi / all : 0;
+  }
+
+  function tick(timeBuf, at) {          // at: 音频时间（毫秒），用于拍掌判定
+    const now = performance.now();      // 墙钟时间，用于灯和任务计时
+    let peak = 0, sum = 0;
+    for (let i = 0; i < timeBuf.length; i++) {
+      const v = Math.abs(timeBuf[i]);
+      if (v > peak) peak = v;
+      sum += v * v;
+    }
+    const rms = Math.sqrt(sum / timeBuf.length);
+
+    // 1) 验证候选拍掌：~120ms 后声音应已明显衰减（排除说话、音乐等持续声音）
+    if (pending && at - pending.t >= 120) {
+      if (rms < pending.rms * 0.35) { lastClap = pending.t; trigger('clap'); }
+      pending = null;
+    }
+    // 2) 寻找新的拍掌候选：响、突然、偏高频
+    if (!pending && at - lastClap > 250 && peak > clapPeak() && rms > bgRms * 6 && highFreqRatio() > 0.35) {
+      pending = { t: at, rms };
+    }
+    // 3) 灯亮时：任何超过续亮阈值的声音都刷新计时
+    if (lightOn && !pending && at - lastClap > 300 && rms > Math.max(keepRms(), bgRms * 2.5)) {
+      trigger('sound');
+    }
+    // 背景噪声跟踪
+    if (rms < bgRms * 3) bgRms = bgRms * 0.97 + rms * 0.03;
+    bgRms = Math.max(bgRms, 0.002);
+
+    // 任务判定：先到任务终点算通关，灯先灭算失败
+    if (phase === 'playing') {
+      const end = missionStart + missionMs;
+      if (now >= end && end <= offAt) finish(true, now);
+      else if (now >= offAt) finish(false, offAt);
+      else hud.textContent = fmt(end - now);
+    }
+  }
+})();
+</script>
+</body>
+</html>
